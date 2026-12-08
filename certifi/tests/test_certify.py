@@ -19,6 +19,13 @@ E_TUGRA_SHA256_FINGERPRINTS = {
     "873f4685fa7f563625252e6d36bcd7f16fc24951f264e47e1b954f4908cdca13",
 }
 
+# SHA-256 fingerprint of the GLOBALTRUST root certificate that must no longer
+# be trusted (CVE-2024-39689, GHSA-248v-346w-9cwc).
+GLOBALTRUST_SHA256_FINGERPRINTS = {
+    # GLOBALTRUST 2020
+    "9a296a5182d1d451a2e37f439b74daafa267523329f90f9a0d2007c334e23c9a",
+}
+
 
 class TestCertifi(unittest.TestCase):
     def test_cabundle_exists(self) -> None:
@@ -56,3 +63,29 @@ class TestCertifi(unittest.TestCase):
                 for key, value in rdn:
                     assert "E-Tugra" not in value, cert["subject"]
                     assert "E-Tuğra" not in value, cert["subject"]
+
+    def test_globaltrust_roots_not_in_bundle(self) -> None:
+        content = certifi.contents()
+        assert "GLOBALTRUST" not in content
+        pem_bodies = re.findall(
+            r"-----BEGIN CERTIFICATE-----(.+?)-----END CERTIFICATE-----",
+            content,
+            re.DOTALL,
+        )
+        assert pem_bodies
+        fingerprints = {
+            hashlib.sha256(base64.b64decode("".join(body.split()))).hexdigest()
+            for body in pem_bodies
+        }
+        assert not fingerprints & GLOBALTRUST_SHA256_FINGERPRINTS
+
+    def test_globaltrust_roots_not_trusted_by_ssl_context(self) -> None:
+        context = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+        context.load_verify_locations(cafile=certifi.where())
+        ca_certs = context.get_ca_certs()
+        assert ca_certs
+        for cert in ca_certs:
+            for rdn in cert["subject"]:
+                for key, value in rdn:
+                    assert "GLOBALTRUST" not in value, cert["subject"]
+                    assert "e-commerce monitoring" not in value, cert["subject"]
