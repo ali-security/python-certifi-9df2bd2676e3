@@ -26,6 +26,13 @@ GLOBALTRUST_SHA256_FINGERPRINTS = {
     "9a296a5182d1d451a2e37f439b74daafa267523329f90f9a0d2007c334e23c9a",
 }
 
+# SHA-256 fingerprint of the emSign root certificate that must no longer be
+# trusted (CVE-2026-144304).
+EMSIGN_ECC_G3_SHA256_FINGERPRINTS = {
+    # emSign ECC Root CA - G3
+    "86a1ecba089c4a8d3bbe2734c612ba341d813e043cf9e8a862cd5c57a36bbe6b",
+}
+
 
 class TestCertifi(unittest.TestCase):
     def test_cabundle_exists(self) -> None:
@@ -89,3 +96,28 @@ class TestCertifi(unittest.TestCase):
                 for key, value in rdn:
                     assert "GLOBALTRUST" not in value, cert["subject"]
                     assert "e-commerce monitoring" not in value, cert["subject"]
+
+    def test_emsign_ecc_g3_root_not_in_bundle(self) -> None:
+        content = certifi.contents()
+        assert "emSign ECC Root CA - G3" not in content
+        pem_bodies = re.findall(
+            r"-----BEGIN CERTIFICATE-----(.+?)-----END CERTIFICATE-----",
+            content,
+            re.DOTALL,
+        )
+        assert pem_bodies
+        fingerprints = {
+            hashlib.sha256(base64.b64decode("".join(body.split()))).hexdigest()
+            for body in pem_bodies
+        }
+        assert not fingerprints & EMSIGN_ECC_G3_SHA256_FINGERPRINTS
+
+    def test_emsign_ecc_g3_root_not_trusted_by_ssl_context(self) -> None:
+        context = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+        context.load_verify_locations(cafile=certifi.where())
+        ca_certs = context.get_ca_certs()
+        assert ca_certs
+        for cert in ca_certs:
+            for rdn in cert["subject"]:
+                for key, value in rdn:
+                    assert value != "emSign ECC Root CA - G3", cert["subject"]
